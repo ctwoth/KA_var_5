@@ -131,7 +131,7 @@ def restore_lfsr(bits: list[int]) -> tuple[LFSR, list[int], int]:
     return gen, C, L
 
 
-def kpa_lfsr(cipher: list[int], known_plain: list[int]) -> list[int]:
+def kpa_lfsr(cipher: list[int], known_plain: list[int]) -> tuple[list[int], dict]:
     known_len = len(known_plain)
     if known_len == 0:
         raise ValueError("Known plaintext is empty")
@@ -143,17 +143,21 @@ def kpa_lfsr(cipher: list[int], known_plain: list[int]) -> list[int]:
 
     if L == 0:
         tail_plain = cipher[known_len:]
-        return list(known_plain) + tail_plain
+        params = {"C": [1], "L": 0, "polynom": [], "start_bits": []}
+        return list(known_plain) + tail_plain, params
 
     if known_len < 2 * L:
         raise ValueError("Need at least 2L known keystream bits")
 
-    check_gen = LFSR(known_stream[:L], C[1:L + 1])
+    start_bits = known_stream[:L]
+    polynom = C[1:L + 1]
+
+    check_gen = LFSR(start_bits, polynom)
     reproduced = [check_gen.next() for _ in range(known_len)]
     if reproduced != known_stream:
         raise ValueError("Recovered LFSR does not reproduce known keystream")
 
-    gen = LFSR(known_stream[:L], C[1:L + 1])
+    gen = LFSR(start_bits, polynom)
     for _ in range(known_len):
         gen.next()
 
@@ -161,4 +165,10 @@ def kpa_lfsr(cipher: list[int], known_plain: list[int]) -> list[int]:
     tail_stream = [gen.next() for _ in range(remaining)]
     tail_plain = [cipher[known_len + i] ^ tail_stream[i] for i in range(remaining)]
 
-    return list(known_plain) + tail_plain
+    params = {
+        "C": C,
+        "L": L,
+        "polynom": polynom,
+        "start_bits": start_bits,
+    }
+    return list(known_plain) + tail_plain, params

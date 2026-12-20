@@ -162,7 +162,6 @@ def test_lcg_recovery():
 def test_kpa():
     print("KPA-атаки")
 
-    # LFSR
     start = [1, 1, 1, 1, 0]
     poly = [1, 1, 0, 1, 1]
     gen = LFSR(start, poly)
@@ -172,11 +171,16 @@ def test_kpa():
     cipher = [stream[i] ^ plain[i] for i in range(n)]
 
     known_len = 10
-    recovered = kpa_lfsr(cipher, plain[:known_len])
-    print("KPA LFSR ok:", recovered == plain)
-    assert recovered == plain
+    recovered, params = kpa_lfsr(cipher, plain[:known_len])
+    print("KPA LFSR plaintext ok:", recovered == plain)
+    print("KPA LFSR params:", params)
 
-    # LCG
+    assert recovered == plain
+    assert params["L"] == 5
+    assert params["polynom"] == poly
+    assert params["C"] == [1] + poly
+    assert params["start_bits"] == start
+
     a, c, m = 5, 3, 8
     gen = LCG(a, c, m, [], seed=0)
     states = [gen.rand() for _ in range(30)]
@@ -184,10 +188,13 @@ def test_kpa():
     cipher_blocks = [states[i] ^ plain_blocks[i] for i in range(30)]
 
     known_len = 5
-    recovered = kpa_lcg(cipher_blocks, plain_blocks[:known_len])
-    print("KPA LCG ok:", recovered == plain_blocks)
-    assert recovered == plain_blocks
+    recovered, params = kpa_lcg(cipher_blocks, plain_blocks[:known_len])
+    print("KPA LCG plaintext ok:", recovered == plain_blocks)
+    print("KPA LCG params:", params)
 
+    assert recovered == plain_blocks
+    assert (params["a"], params["c"], params["m"]) == (a, c, m)
+    assert params["seed"] == states[0]
 
 def run_all():
     test_basic_outputs()

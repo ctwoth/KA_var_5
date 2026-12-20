@@ -151,12 +151,14 @@ def xor_blocks(x: list[int], y: list[int]) -> list[int]:
     return [a ^ b for a, b in zip(x, y)]
 
 
-def kpa_lcg(cipher: list[int], known_plain: list[int]) -> list[int]:
+def kpa_lcg(cipher: list[int], known_plain: list[int]) -> tuple[list[int], dict]:
     known_len = len(known_plain)
     if known_len == 0:
         raise ValueError("Known plaintext is empty")
     if known_len > len(cipher):
         raise ValueError("Known plaintext longer than ciphertext")
+    if known_len < 4:
+        raise ValueError("Need at least 4 known blocks for LCG recovery")
 
     known_states = [cipher[i] ^ known_plain[i] for i in range(known_len)]
     a, c, m = find_lcg(known_states)
@@ -171,4 +173,5 @@ def kpa_lcg(cipher: list[int], known_plain: list[int]) -> list[int]:
     tail_states = [gen.rand() for _ in range(remaining)]
     tail_plain = [cipher[known_len + i] ^ tail_states[i] for i in range(remaining)]
 
-    return list(known_plain) + tail_plain
+    params = {"a": a, "c": c, "m": m, "seed": known_states[0]}
+    return list(known_plain) + tail_plain, params
