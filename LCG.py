@@ -12,8 +12,9 @@ def gcd(a, b):
     a, b = abs(a), abs(b)
 
     if a < b: return gcd(b, a)
-    if b == 0: return a
-    return gcd(b, a%b)
+    while b:
+        a, b = b, a % b
+    return a
 
 def gcd_list(args: list[int]):
     nod = 0
@@ -36,6 +37,8 @@ class LCG:
         return self._x
 
     def seed(self, seed: int) -> None: self._x = seed % self._mod
+
+    def state(self) -> int: return self._x
 
 
 def is_full_period(a: int, c: int, m: int, factor: set[int]) -> bool:
@@ -82,13 +85,14 @@ def mod_revers(num: int, mod: int) -> int:
 
 
 def divisors(num: int, min_divisor: int) -> set[int]:
+    num = abs(num)
     divs = set()
     for i in range(1, isqrt(num) + 1):
         if num % i == 0:
             if i >= min_divisor: divs.add(i)
-
-            if num // i < min_divisor: break
-            divs.add(num // i)
+            j = num // i
+            if j < min_divisor: break
+            divs.add(j)
     return divs
 
 
@@ -121,6 +125,9 @@ def find_lcg(values: list[int]) -> tuple[int, int, int]:
     u = [t[x]*t[x+2] - t[x+ 1]**2 for x in range(len(t) - 2)]
 
     m_divisible = gcd_list(u)
+    if m_divisible == 0:
+        raise ValueError("Cannot determine modulus: all u_i are zero")
+
     m_min = max(values) + 1
 
     candidates = divisors(m_divisible, m_min)
@@ -131,3 +138,37 @@ def find_lcg(values: list[int]) -> tuple[int, int, int]:
 
     if len(lcg) == 0: raise ValueError("Invalid sequence")
     return lcg[0]
+
+
+def lcg_keystream(a: int, c: int, m: int, seed: int, n: int) -> list[int]:
+    gen = LCG(a, c, m, [], seed)
+    return [gen.rand() for _ in range(n)]
+
+
+def xor_blocks(x: list[int], y: list[int]) -> list[int]:
+    if len(x) != len(y):
+        raise ValueError("Length mismatch")
+    return [a ^ b for a, b in zip(x, y)]
+
+
+def kpa_lcg(cipher: list[int], known_plain: list[int]) -> list[int]:
+    known_len = len(known_plain)
+    if known_len == 0:
+        raise ValueError("Known plaintext is empty")
+    if known_len > len(cipher):
+        raise ValueError("Known plaintext longer than ciphertext")
+
+    known_states = [cipher[i] ^ known_plain[i] for i in range(known_len)]
+    a, c, m = find_lcg(known_states)
+
+    check = LCG(a, c, m, [], seed=known_states[0])
+    reproduced = [check.rand() for _ in range(known_len - 1)]
+    if reproduced != known_states[1:]:
+        raise ValueError("Recovered LCG does not reproduce known keystream")
+
+    remaining = len(cipher) - known_len
+    gen = LCG(a, c, m, [], seed=known_states[-1])
+    tail_states = [gen.rand() for _ in range(remaining)]
+    tail_plain = [cipher[known_len + i] ^ tail_states[i] for i in range(remaining)]
+
+    return list(known_plain) + tail_plain

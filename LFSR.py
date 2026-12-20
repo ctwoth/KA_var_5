@@ -7,6 +7,7 @@
 5. Реализация KPA-атаки на поточный алгоритм шифрования на основе XOR и каждого из
 генераторов
 '''
+from typing import Sequence
 import numpy as np
 
 class LFSR:
@@ -28,18 +29,31 @@ class LFSR:
 
         return bit
 
-def lcg_period(gen: LFSR) -> tuple[int, int]:
-    size = gen._size
-    seen_states = {}
-    i = 0
-    state = [gen.next() for _ in range(size)]
+    def state(self) -> tuple[int, ...]:
+        return tuple(int(v) for v in self._bits[:, 0])
 
-    while state not in seen_states:
-        seen_states[state] = i
-        state = [gen.next() for _ in range(size)]
+    def set_state(self, bits: Sequence[int]) -> None:
+        if len(bits) != self._size:
+            raise ValueError("incorrect shape")
+        self._bits = np.array(list(bits), dtype=np.int8).reshape(-1, 1) & 1
+
+
+
+def lfsr_period(gen: LFSR) -> tuple[int, int]:
+    start = gen.state()
+
+    seen: dict[tuple[int, ...], int] = {}
+    state = gen.state()
+    i = 0
+
+    while state not in seen:
+        seen[state] = i
+        gen.next()
+        state = gen.state()
         i += 1
 
-    return i - seen_states[state], seen_states[state]
+    return i - seen[state], seen[state]
+
 
 def berlekamp_massey(bits: list[int]):
     N = len(bits)
@@ -99,3 +113,52 @@ def berlekamp_massey(bits: list[int]):
     C = C[:L + 1]
 
     return C, L, history
+
+
+
+def restore_lfsr(bits: list[int]) -> tuple[LFSR, list[int], int]:
+    C, L, _ = berlekamp_massey(bits)
+
+    if L == 0: raise ValueError("Zero linear complexity: cannot construct LFSR")
+
+    gen = LFSR(bits[:L], C[1:L + 1])
+
+    check = LFSR(bits[:L], C[1:L + 1])
+    reproduced = [check.next() for _ in range(len(bits))]
+    if reproduced != [b & 1 for b in bits]:
+        raise ValueError("BM result does not reproduce sequence")
+
+    return gen, C, L
+
+
+def kpa_lfsr(cipher: list[int], known_plain: list[int]) -> list[int]:
+    known_len = len(known_plain)
+    if known_len == 0:
+        raise ValueError("Known plaintext is empty")
+    if known_len > len(cipher):
+        raise ValueError("Known plaintext longer than ciphertext")
+
+    known_stream = [cipher[i] ^ known_plain[i] for i in range(known_len)]
+    C, L, _ = berlekamp_massey(known_stream)
+
+    if L == 0:
+        tail_plain = cipher[known_len:]
+        return list(known_plain) + tail_plain
+
+    if known_len < 2 * L:
+        raise ValueError("Need at least 2L known keystream bits")
+
+    check_gen = LFSR(known_stream[:L], C[1:L + 1])
+    reproduced = [check_gen.next() for _ in range(known_len)]
+    if reproduced != known_stream:
+        raise ValueError("Recovered LFSR does not reproduce known keystream")
+
+    gen = LFSR(known_stream[:L], C[1:L + 1])
+    for _ in range(known_len):
+        gen.next()
+
+    remaining = len(cipher) - known_len
+    tail_stream = [gen.next() for _ in range(remaining)]
+    tail_plain = [cipher[known_len + i] ^ tail_stream[i] for i in range(remaining)]
+
+    return list(known_plain) + tail_plain
